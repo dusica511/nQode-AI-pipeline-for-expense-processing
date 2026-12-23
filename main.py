@@ -1,346 +1,227 @@
+import argparse
 import csv
-import hashlib
 import os
 import time
+from collections import Counter
 from pathlib import Path
-from typing import Tuple
+from typing import List
 
 from dotenv import load_dotenv
 from google import genai
-from google.genai import types
 
-from prompts import SYSTEM_INSTRUCTION
-from schemas import ExtractedExpense
+from ai_client import RateLimiter, extract_with_ai
+from policy_engine import (
+    VALID_CATEGORIES,
+    apply_policy,
+    find_duplicates,
+    validate_result_row,
+)
+from prompts import build_system_instruction
 
 load_dotenv()
 
-API_KEY = os.getenv("GEMINI_API_KEY")
-if not API_KEY:
-    raise ValueError("Nije pronadjen GEMINI_API_KEY u .env fajlu!")
-
-client = genai.Client(api_key=API_KEY)
-
-MODEL_NAME = "gemini-flash-lite-latest"
-CLAIMS_FILE = Path(r"E:\nQode\Zadatak\claims.csv")
-DOCS_DIR = Path(r"E:\nQode\Zadatak\documents\documents")
-RESULTS_FILE = Path("results.csv")
-
-# Free tier Flash-Lite: ~15 RPM -> 4.2s izmedju zahteva (~14 RPM)
-MIN_SECONDS_BETWEEN_CALLS = 4.2
-_last_call_ts = 0.0
+DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+DEFAULT_RPM = 14  # Safe margin below Gemini free-tier Flash-Lite limit (~15 RPM)
 
 
-def rate_limit_wait() -> None:
-    global _last_call_ts
-    elapsed = time.time() - _last_call_ts
-    if elapsed < MIN_SECONDS_BETWEEN_CALLS:
-        time.sleep(MIN_SECONDS_BETWEEN_CALLS - elapsed)
-    _last_call_ts = time.time()
+def resolve_default_claims() -> Path:
+    for candidate in (Path("claims.csv"), Path("..") / "claims.csv"):
+        if candidate.exists():
+            return candidate
+    return Path("claims.csv")
 
 
-def file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def extract_with_ai(claim: dict, pdf_path: Path, max_retries: int = 3) -> ExtractedExpense:
-    pdf_bytes = pdf_path.read_bytes()
-    claim_context = (
-        f"Claim ID: {claim['id']}\n"
-        f"Employee: {claim['employee']}\n"
-        f"Submitted date: {claim['submitted_date']}\n"
-        f"Claimed amount (EUR): {claim['amount_eur']}\n"
-        f"Description: {claim['description']}\n"
-        f"Document filename: {claim['document']}"
+def resolve_default_docs() -> Path:
+    candidates = (
+        Path("documents"),
+        Path("..") / "documents" / "documents",
+        Path("..") / "documents",
     )
-
-    last_error = None
-    for attempt in range(1, max_retries + 1):
-        try:
-            rate_limit_wait()
-            response = client.models.generate_content(
-                model=MODEL_NAME,
-                contents=[
-                    types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
-                    claim_context,
-                ],
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_INSTRUCTION,
-                    response_mime_type="application/json",
-                    response_schema=ExtractedExpense,
-                    temperature=0.0,
-                ),
-            )
-            return ExtractedExpense.model_validate_json(response.text)
-        except Exception as err:
-            last_error = err
-            wait_s = 5 * (2 ** (attempt - 1))  # 5s, 10s, 20s
-            print(f"  [Attempt {attempt}/{max_retries} failed for {claim['id']}]: {err}")
-            if attempt < max_retries:
-                time.sleep(wait_s)
-
-    raise RuntimeError(f"AI extraction failed after {max_retries} attempts: {last_error}")
+    for candidate in candidates:
+        if candidate.is_dir() and any(candidate.glob("*.pdf")):
+            return candidate
+    return Path("documents")
 
 
-def apply_policy(
-    claim_amount: float,
-    extracted: ExtractedExpense,
-    is_duplicate: bool,
-) -> Tuple[str, float, str]:
-    doc_amount = (
-        extracted.document_amount_eur
-        if extracted.document_amount_eur is not None
-        else claim_amount
+def process_claims(
+    claims_file: Path,
+    docs_dir: Path,
+    policy_file: Path,
+    output_file: Path,
+    model_name: str,
+    rpm: float,
+) -> None:
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise ValueError(
+            "GEMINI_API_KEY is not set. Create a .env file (see .env.example) or set the environment variable."
+        )
+
+    if not claims_file.exists():
+        raise FileNotFoundError(f"Claims file not found: {claims_file}")
+    if not docs_dir.is_dir():
+        raise FileNotFoundError(f"Documents directory not found: {docs_dir}")
+    if not policy_file.exists():
+        raise FileNotFoundError(f"Policy file not found: {policy_file}")
+
+    policy_text = policy_file.read_text(encoding="utf-8")
+    system_instruction = build_system_instruction(policy_text)
+
+    client = genai.Client(api_key=api_key)
+    rate_limiter = RateLimiter(rpm)
+
+    with claims_file.open("r", encoding="utf-8-sig", newline="") as f:
+        claims = list(csv.DictReader(f))
+
+    _, duplicate_peers = find_duplicates(claims, docs_dir)
+    if duplicate_peers:
+        sorted_ids = sorted(
+            duplicate_peers.keys(), key=lambda x: int(x) if x.isdigit() else x
+        )
+        print(f"Detected duplicate document submissions for claim IDs: {sorted_ids}")
+
+    print(
+        f"Loaded {len(claims)} claims from '{claims_file}', "
+        f"PDFs from '{docs_dir}', policy from '{policy_file}'."
     )
-    amount = round(float(doc_amount), 2)
-    cat = extracted.category
+    print(f"Using model '{model_name}' with rate limit {rpm:.1f} RPM ({60.0 / rpm:.2f}s min spacing).")
 
-    # Rule 9: Duplicate document
-    if is_duplicate:
-        return (
-            "MANUAL_REVIEW",
-            amount,
-            "This document appears to have been submitted more than once. "
-            "Reviewer should verify whether this is a duplicate claim.",
-        )
-
-    # Rule 10: Credit note / negative amount
-    if extracted.is_credit_note or amount < 0 or claim_amount < 0:
-        return (
-            "MANUAL_REVIEW",
-            amount,
-            "Document is a credit note or has a negative amount. "
-            "Reviewer should verify how to reconcile the refund.",
-        )
-
-    # Rule 8: Amount must match document
-    if extracted.document_amount_eur is None:
-        return (
-            "MANUAL_REVIEW",
-            round(claim_amount, 2),
-            "Could not confirm the total EUR amount from the PDF. "
-            "Reviewer should verify the invoice total against the claimed amount.",
-        )
-
-    if abs(claim_amount - extracted.document_amount_eur) > 0.01:
-        return (
-            "MANUAL_REVIEW",
-            amount,
-            f"Claimed amount ({claim_amount:.2f} EUR) does not match the document total "
-            f"({extracted.document_amount_eur:.2f} EUR). Reviewer should verify which amount is correct.",
-        )
-
-    # Rule 5: Alcohol not reimbursed
-    if extracted.has_alcohol:
-        return (
-            "REJECTED",
-            amount,
-            f"Expense rejected because the receipt includes alcohol. {extracted.short_summary}",
-        )
-
-    # Rule 6: Personal expenses not reimbursed
-    if extracted.is_personal:
-        return (
-            "REJECTED",
-            amount,
-            f"Expense rejected as a personal (non-business) expense. {extracted.short_summary}",
-        )
-
-    # Rule 7: Clear business purpose required
-    if not extracted.has_clear_business_purpose:
-        return (
-            "REJECTED",
-            amount,
-            "Expense rejected because no clear business purpose is stated in the claim or document.",
-        )
-
-    # Rule 1: Meal limits (30 EUR solo, 80 EUR with client name stated)
-    if cat == "meal":
-        if extracted.is_meal_with_client:
-            if not extracted.client_name_stated:
-                return (
-                    "MANUAL_REVIEW",
-                    amount,
-                    "Meal with a client is missing the client's name. "
-                    "Reviewer should confirm the client name before approving.",
-                )
-            if amount <= 80.0:
-                return (
-                    "APPROVED",
-                    amount,
-                    f"Client meal ({amount:.2f} EUR) is within the 80 EUR limit with the client name stated.",
-                )
-            return (
-                "REJECTED",
-                amount,
-                f"Client meal ({amount:.2f} EUR) exceeds the 80 EUR policy limit.",
-            )
-        else:
-            if amount <= 30.0:
-                return (
-                    "APPROVED",
-                    amount,
-                    f"Meal ({amount:.2f} EUR) is within the 30 EUR policy limit.",
-                )
-            return (
-                "REJECTED",
-                amount,
-                f"Meal ({amount:.2f} EUR) exceeds the 30 EUR policy limit without a client.",
-            )
-
-    # Rule 2: Transport (public always approved; taxi only for business)
-    if cat == "transport":
-        if extracted.transport_type == "public":
-            return (
-                "APPROVED",
-                amount,
-                f"Public transport expense ({amount:.2f} EUR) is always approved under company policy.",
-            )
-        if extracted.transport_type == "taxi":
-            return (
-                "APPROVED",
-                amount,
-                f"Business taxi expense ({amount:.2f} EUR) is approved with a clear business purpose.",
-            )
-        return (
-            "MANUAL_REVIEW",
-            amount,
-            "Transport type is not clearly public transit or business taxi. "
-            "Reviewer should confirm eligibility.",
-        )
-
-    # Rule 3: Accommodation (max 120 EUR per night)
-    if cat == "accommodation":
-        if not extracted.nights or extracted.nights <= 0:
-            return (
-                "MANUAL_REVIEW",
-                amount,
-                "Number of nights could not be determined from the invoice. "
-                "Reviewer should check whether the nightly rate is at most 120 EUR.",
-            )
-        per_night = amount / extracted.nights
-        if per_night <= 120.0:
-            return (
-                "APPROVED",
-                amount,
-                f"Accommodation ({per_night:.2f} EUR/night for {extracted.nights} night(s)) "
-                "is within the 120 EUR/night limit.",
-            )
-        return (
-            "REJECTED",
-            amount,
-            f"Accommodation ({per_night:.2f} EUR/night for {extracted.nights} night(s)) "
-            "exceeds the 120 EUR/night limit.",
-        )
-
-    # Rule 4: Equipment, software, services (<= 200 EUR approved, > 200 EUR manual review)
-    if cat in {"equipment", "software", "services"}:
-        if amount <= 200.0:
-            return (
-                "APPROVED",
-                amount,
-                f"{cat.capitalize()} expense ({amount:.2f} EUR) is within the 200 EUR auto-approval limit.",
-            )
-        return (
-            "MANUAL_REVIEW",
-            amount,
-            f"{cat.capitalize()} expense ({amount:.2f} EUR) exceeds 200 EUR. "
-            "Reviewer should approve or reject according to budget rules.",
-        )
-
-    # Other category
-    return (
-        "MANUAL_REVIEW",
-        amount,
-        "Expense falls under 'other' category. Reviewer should verify eligibility and business purpose.",
-    )
-
-
-def process_claims() -> None:
-    if not CLAIMS_FILE.exists():
-        raise FileNotFoundError(f"Missing {CLAIMS_FILE}")
-
-    seen_filenames = set()
-    seen_hashes = set()
-    results = []
-
-    with CLAIMS_FILE.open("r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
-        claims = list(reader)
-
-    print(f"Loaded {len(claims)} claims. Starting processing...")
+    start_ts = time.monotonic()
+    results: List[dict] = []
 
     for idx, claim in enumerate(claims, start=1):
         claim_id = claim["id"].strip()
         doc_name = claim["document"].strip()
-        pdf_path = DOCS_DIR / doc_name
+        pdf_path = docs_dir / doc_name
 
         try:
-            claim_amount = float(str(claim["amount_eur"]).replace(",", "."))
+            claim_amount = float(str(claim["amount_eur"]).strip().replace(",", "."))
         except ValueError:
-            results.append(
-                {
-                    "id": claim_id,
-                    "category": "other",
-                    "amount_eur": "0.00",
-                    "decision": "MANUAL_REVIEW",
-                    "reasoning": "Claim amount in claims.csv is invalid. Reviewer should verify manually.",
-                }
-            )
+            row = {
+                "id": claim_id,
+                "category": "other",
+                "amount_eur": "0.00",
+                "decision": "MANUAL_REVIEW",
+                "reasoning": "Claim amount in claims.csv is invalid. Reviewer should verify the amount manually.",
+            }
+            validate_result_row(row)
+            results.append(row)
             continue
 
         if not pdf_path.exists():
-            results.append(
-                {
-                    "id": claim_id,
-                    "category": "other",
-                    "amount_eur": f"{claim_amount:.2f}",
-                    "decision": "MANUAL_REVIEW",
-                    "reasoning": f"Attached PDF '{doc_name}' was not found. Reviewer should request the document.",
-                }
-            )
+            row = {
+                "id": claim_id,
+                "category": "other",
+                "amount_eur": f"{claim_amount:.2f}",
+                "decision": "MANUAL_REVIEW",
+                "reasoning": f"Attached PDF '{doc_name}' was not found in '{docs_dir}'. Reviewer should request the document.",
+            }
+            validate_result_row(row)
+            results.append(row)
             continue
 
-        doc_hash = file_sha256(pdf_path)
-        is_duplicate = (doc_name in seen_filenames) or (doc_hash in seen_hashes)
-        seen_filenames.add(doc_name)
-        seen_hashes.add(doc_hash)
-
-        print(f"[{idx}/{len(claims)}] Processing {claim_id} ({doc_name})...")
+        print(f"[{idx}/{len(claims)}] Processing claim #{claim_id} ({doc_name})...")
+        peers = duplicate_peers.get(claim_id, [])
 
         try:
-            extracted = extract_with_ai(claim, pdf_path)
-            decision, final_amount, reasoning = apply_policy(
-                claim_amount, extracted, is_duplicate
+            extracted = extract_with_ai(
+                client=client,
+                model_name=model_name,
+                system_instruction=system_instruction,
+                rate_limiter=rate_limiter,
+                claim=claim,
+                pdf_path=pdf_path,
             )
-            category = extracted.category
+            decision, final_amount, reasoning = apply_policy(
+                claim_amount, extracted, peers
+            )
+            category = extracted.category if extracted.category in VALID_CATEGORIES else "other"
+            print(f"  -> {category} | {final_amount:.2f} EUR | {decision}")
         except Exception as err:
             category = "other"
             final_amount = round(claim_amount, 2)
             decision = "MANUAL_REVIEW"
             reasoning = (
                 f"Automated AI processing failed ({err}). "
-                "Reviewer should manually inspect the PDF and claim."
+                "Reviewer should manually inspect the PDF document and claim."
             )
+            print(f"  -> ERROR fallback: {decision} ({err})")
 
-        results.append(
-            {
-                "id": claim_id,
-                "category": category,
-                "amount_eur": f"{final_amount:.2f}",
-                "decision": decision,
-                "reasoning": reasoning,
-            }
-        )
+        row = {
+            "id": claim_id,
+            "category": category,
+            "amount_eur": f"{final_amount:.2f}",
+            "decision": decision,
+            "reasoning": " ".join(reasoning.split()),
+        }
+        validate_result_row(row)
+        results.append(row)
 
-    with RESULTS_FILE.open("w", encoding="utf-8", newline="") as f:
+    with output_file.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(
             f, fieldnames=["id", "category", "amount_eur", "decision", "reasoning"]
         )
         writer.writeheader()
         writer.writerows(results)
 
-    print(f"Done! Saved {len(results)} rows to {RESULTS_FILE}.")
+    elapsed = time.monotonic() - start_ts
+    decision_counts = Counter(r["decision"] for r in results)
+    category_counts = Counter(r["category"] for r in results)
+    print(f"\nDone in {elapsed:.1f}s! Saved {len(results)} rows to '{output_file}'.")
+    print(f"Decisions: {dict(decision_counts)}")
+    print(f"Categories: {dict(category_counts)}")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="AI pipeline for processing Example Ltd employee expense claims."
+    )
+    parser.add_argument(
+        "--claims",
+        type=Path,
+        default=resolve_default_claims(),
+        help="Path to claims.csv (default: ./claims.csv or ../claims.csv)",
+    )
+    parser.add_argument(
+        "--docs",
+        type=Path,
+        default=resolve_default_docs(),
+        help="Path to directory containing PDF documents (default: ./documents or ../documents/documents)",
+    )
+    parser.add_argument(
+        "--policy",
+        type=Path,
+        default=Path("policy.md"),
+        help="Path to expense policy file (default: ./policy.md)",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("results.csv"),
+        help="Output CSV path (default: ./results.csv)",
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        default=DEFAULT_MODEL,
+        help=f"Gemini model name (default: {DEFAULT_MODEL})",
+    )
+    parser.add_argument(
+        "--rpm",
+        type=float,
+        default=DEFAULT_RPM,
+        help=f"Max requests per minute (default: {DEFAULT_RPM})",
+    )
+    return parser.parse_args()
 
 
 if __name__ == "__main__":
-    process_claims()
+    args = parse_args()
+    process_claims(
+        claims_file=args.claims,
+        docs_dir=args.docs,
+        policy_file=args.policy,
+        output_file=args.output,
+        model_name=args.model,
+        rpm=args.rpm,
+    )

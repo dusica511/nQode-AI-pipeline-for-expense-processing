@@ -11,6 +11,8 @@ Category = Literal[
     "other",
 ]
 
+TransportType = Literal["public", "taxi", "other", "none"]
+
 
 class ExtractedExpense(BaseModel):
     category: Category = Field(
@@ -22,25 +24,44 @@ class ExtractedExpense(BaseModel):
     document_amount_eur: Optional[float] = Field(
         default=None,
         description=(
-            "Total amount shown on the document in EUR (negative if it is a credit note/refund). "
-            "Null if no clear total amount in EUR is present."
+            "Final total amount payable/paid on the document in EUR (keep negative sign for credit "
+            "notes/refunds). Return null if the document is not in EUR (and shows no EUR total) or "
+            "if no clear total is readable."
         ),
+    )
+    document_currency: Optional[str] = Field(
+        default=None,
+        description="ISO 4217 currency code shown on the document (e.g. EUR, RSD, USD, HUF), or null if unclear.",
+    )
+    original_amount: Optional[float] = Field(
+        default=None,
+        description="Final total amount in the document's original currency (negative if credit note), or null.",
     )
     is_credit_note: bool = Field(
         default=False,
-        description="True if the document is a credit note, refund, or has a negative total.",
+        description="True if the document is a credit note, refund, storno, or shows a negative total.",
     )
     has_alcohol: bool = Field(
         default=False,
-        description="True if any line item includes alcohol (wine, beer, spirits, cocktails, etc.).",
+        description=(
+            "True if any line item includes alcohol (beer, wine, spirits, cocktails, prosecco, "
+            "liquor, etc., in any language). Exclude explicitly non-alcoholic drinks (0.0%, alcohol-free)."
+        ),
+    )
+    alcohol_items: Optional[str] = Field(
+        default=None,
+        description="Short description of alcoholic line item(s) found (e.g. '2x beer'), or null if none.",
     )
     is_personal: bool = Field(
         default=False,
-        description="True if the expense or description indicates a personal/non-business expense.",
+        description="True if the document items or claim clearly indicate a personal/non-business expense.",
     )
     has_clear_business_purpose: bool = Field(
         default=True,
-        description="True if the claim description and document show a clear business purpose.",
+        description=(
+            "True only if the claim description OR the document clearly states a legitimate business purpose. "
+            "False for vague entries like 'misc' or 'Expenses' without business context on the document."
+        ),
     )
     is_meal_with_client: bool = Field(
         default=False,
@@ -48,16 +69,26 @@ class ExtractedExpense(BaseModel):
     )
     client_name_stated: bool = Field(
         default=False,
-        description="True if the client's name is explicitly stated in the claim or document.",
+        description="True only if an actual client company or person name is explicitly stated in the claim or document.",
     )
-    transport_type: Literal["public", "taxi", "other", "none"] = Field(
+    client_name: Optional[str] = Field(
+        default=None,
+        description="The client's name if stated (e.g. 'Beta Ltd'), or null otherwise.",
+    )
+    transport_type: TransportType = Field(
         default="none",
-        description="For transport expenses: public (bus, tram, train, metro), taxi (taxi/Uber/Bolt), other, or none.",
+        description=(
+            "For transport expenses: 'public' (bus, tram, train, metro, airport shuttle bus, city transit pass), "
+            "'taxi' (taxi, cab, Uber, Bolt, ride-hailing), 'other' (flight, fuel, parking, rental), or 'none'."
+        ),
     )
     nights: Optional[int] = Field(
         default=None,
-        description="For accommodation expenses: number of nights stayed, if stated on the invoice.",
+        description=(
+            "For accommodation expenses: number of nights billed (or check-out date minus check-in date). "
+            "Null if not determinable."
+        ),
     )
     short_summary: str = Field(
-        description="One concise sentence explaining what was purchased and any key detail relevant to the policy."
+        description="One concise, human-readable English sentence summarizing what was purchased and any policy-relevant detail."
     )
