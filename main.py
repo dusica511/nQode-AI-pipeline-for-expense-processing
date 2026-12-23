@@ -1,8 +1,10 @@
 import argparse
 import csv
+import json
 import os
 import time
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import List
 
@@ -48,6 +50,7 @@ def process_claims(
     docs_dir: Path,
     policy_file: Path,
     output_file: Path,
+    audit_log_file: Path,
     model_name: str,
     rpm: float,
 ) -> None:
@@ -88,6 +91,23 @@ def process_claims(
 
     start_ts = time.monotonic()
     results: List[dict] = []
+    audit_entries: List[dict] = []
+
+    def record_result(row: dict) -> None:
+        validate_result_row(row)
+        results.append(row)
+        audit_entries.append(
+            {
+                "id": row["id"],
+                "decided_at": datetime.now(timezone.utc)
+                .isoformat(timespec="seconds")
+                .replace("+00:00", "Z"),
+                "decision": row["decision"],
+                "amount_eur": row["amount_eur"],
+                "category": row["category"],
+                "model": model_name,
+            }
+        )
 
     for idx, claim in enumerate(claims, start=1):
         claim_id = claim["id"].strip()
@@ -97,27 +117,27 @@ def process_claims(
         try:
             claim_amount = float(str(claim["amount_eur"]).strip().replace(",", "."))
         except ValueError:
-            row = {
-                "id": claim_id,
-                "category": "other",
-                "amount_eur": "0.00",
-                "decision": "MANUAL_REVIEW",
-                "reasoning": "Claim amount in claims.csv is invalid. Reviewer should verify the amount manually.",
-            }
-            validate_result_row(row)
-            results.append(row)
+            record_result(
+                {
+                    "id": claim_id,
+                    "category": "other",
+                    "amount_eur": "0.00",
+                    "decision": "MANUAL_REVIEW",
+                    "reasoning": "Claim amount in claims.csv is invalid. Reviewer should verify the amount manually.",
+                }
+            )
             continue
 
         if not pdf_path.exists():
-            row = {
-                "id": claim_id,
-                "category": "other",
-                "amount_eur": f"{claim_amount:.2f}",
-                "decision": "MANUAL_REVIEW",
-                "reasoning": f"Attached PDF '{doc_name}' was not found in '{docs_dir}'. Reviewer should request the document.",
-            }
-            validate_result_row(row)
-            results.append(row)
+            record_result(
+                {
+                    "id": claim_id,
+                    "category": "other",
+                    "amount_eur": f"{claim_amount:.2f}",
+                    "decision": "MANUAL_REVIEW",
+                    "reasoning": f"Attached PDF '{doc_name}' was not found in '{docs_dir}'. Reviewer should request the document.",
+                }
+            )
             continue
 
         print(f"[{idx}/{len(claims)}] Processing claim #{claim_id} ({doc_name})...")
@@ -147,15 +167,15 @@ def process_claims(
             )
             print(f"  -> ERROR fallback: {decision} ({err})")
 
-        row = {
-            "id": claim_id,
-            "category": category,
-            "amount_eur": f"{final_amount:.2f}",
-            "decision": decision,
-            "reasoning": " ".join(reasoning.split()),
-        }
-        validate_result_row(row)
-        results.append(row)
+        record_result(
+            {
+                "id": claim_id,
+                "category": category,
+                "amount_eur": f"{final_amount:.2f}",
+                "decision": decision,
+                "reasoning": " ".join(reasoning.split()),
+            }
+        )
 
     with output_file.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(
@@ -164,10 +184,15 @@ def process_claims(
         writer.writeheader()
         writer.writerows(results)
 
+    audit_log_file.write_text(
+        json.dumps(audit_entries, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
     elapsed = time.monotonic() - start_ts
     decision_counts = Counter(r["decision"] for r in results)
     category_counts = Counter(r["category"] for r in results)
-    print(f"\nDone in {elapsed:.1f}s! Saved {len(results)} rows to '{output_file}'.")
+    print(f"\nDone in {elapsed:.1f}s! Saved {len(results)} rows to '{output_file}' and '{audit_log_file}'.")
     print(f"Decisions: {dict(decision_counts)}")
     print(f"Categories: {dict(category_counts)}")
 
@@ -201,6 +226,12 @@ def parse_args() -> argparse.Namespace:
         help="Output CSV path (default: ./results.csv)",
     )
     parser.add_argument(
+        "--audit-log",
+        type=Path,
+        default=Path("audit_log.json"),
+        help="Output JSON decision log path (default: ./audit_log.json)",
+    )
+    parser.add_argument(
         "--model",
         type=str,
         default=DEFAULT_MODEL,
@@ -222,6 +253,7 @@ if __name__ == "__main__":
         docs_dir=args.docs,
         policy_file=args.policy,
         output_file=args.output,
+        audit_log_file=args.audit_log,
         model_name=args.model,
         rpm=args.rpm,
     )

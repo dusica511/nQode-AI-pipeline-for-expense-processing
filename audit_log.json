@@ -1,0 +1,322 @@
+[
+  {
+    "id": "1",
+    "decided_at": "2026-12-23T20:42:04Z",
+    "decision": "REJECTED",
+    "amount_eur": "22.00",
+    "category": "meal",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "2",
+    "decided_at": "2026-12-23T20:42:09Z",
+    "decision": "MANUAL_REVIEW",
+    "amount_eur": "480.00",
+    "category": "software",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "3",
+    "decided_at": "2026-12-23T20:42:13Z",
+    "decision": "APPROVED",
+    "amount_eur": "110.00",
+    "category": "accommodation",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "4",
+    "decided_at": "2026-12-23T20:42:17Z",
+    "decision": "APPROVED",
+    "amount_eur": "60.00",
+    "category": "meal",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "5",
+    "decided_at": "2026-12-23T20:42:22Z",
+    "decision": "APPROVED",
+    "amount_eur": "150.00",
+    "category": "services",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "6",
+    "decided_at": "2026-12-23T20:42:26Z",
+    "decision": "APPROVED",
+    "amount_eur": "25.00",
+    "category": "meal",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "7",
+    "decided_at": "2026-12-23T20:42:31Z",
+    "decision": "APPROVED",
+    "amount_eur": "80.00",
+    "category": "software",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "8",
+    "decided_at": "2026-12-23T20:42:35Z",
+    "decision": "MANUAL_REVIEW",
+    "amount_eur": "18.00",
+    "category": "meal",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "9",
+    "decided_at": "2026-12-23T20:42:39Z",
+    "decision": "REJECTED",
+    "amount_eur": "95.00",
+    "category": "meal",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "10",
+    "decided_at": "2026-12-23T20:42:45Z",
+    "decision": "APPROVED",
+    "amount_eur": "90.00",
+    "category": "equipment",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "11",
+    "decided_at": "2026-12-23T20:42:47Z",
+    "decision": "REJECTED",
+    "amount_eur": "60.00",
+    "category": "services",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "12",
+    "decided_at": "2026-12-23T20:42:52Z",
+    "decision": "APPROVED",
+    "amount_eur": "200.00",
+    "category": "equipment",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "13",
+    "decided_at": "2026-12-23T20:42:57Z",
+    "decision": "MANUAL_REVIEW",
+    "amount_eur": "10.00",
+    "category": "transport",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "14",
+    "decided_at": "2026-12-23T20:43:13Z",
+    "decision": "APPROVED",
+    "amount_eur": "49.00",
+    "category": "software",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "15",
+    "decided_at": "2026-12-23T20:43:31Z",
+    "decision": "MANUAL_REVIEW",
+    "amount_eur": "-20.00",
+    "category": "equipment",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "16",
+    "decided_at": "2026-12-23T20:43:49Z",
+    "decision": "APPROVED",
+    "amount_eur": "115.00",
+    "category": "accommodation",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "17",
+    "decided_at": "2026-12-23T20:43:54Z",
+    "decision": "REJECTED",
+    "amount_eur": "140.00",
+    "category": "accommodation",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "18",
+    "decided_at": "2026-12-23T20:43:58Z",
+    "decision": "MANUAL_REVIEW",
+    "amount_eur": "450.00",
+    "category": "equipment",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "19",
+    "decided_at": "2026-12-23T20:44:03Z",
+    "decision": "APPROVED",
+    "amount_eur": "24.80",
+    "category": "meal",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "20",
+    "decided_at": "2026-12-23T20:44:07Z",
+    "decision": "APPROVED",
+    "amount_eur": "14.00",
+    "category": "transport",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "21",
+    "decided_at": "2026-12-23T20:44:11Z",
+    "decision": "MANUAL_REVIEW",
+    "amount_eur": "40.00",
+    "category": "services",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "22",
+    "decided_at": "2026-12-23T20:44:27Z",
+    "decision": "REJECTED",
+    "amount_eur": "300.00",
+    "category": "accommodation",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "23",
+    "decided_at": "2026-12-23T20:44:32Z",
+    "decision": "MANUAL_REVIEW",
+    "amount_eur": "18.00",
+    "category": "meal",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "24",
+    "decided_at": "2026-12-23T20:44:34Z",
+    "decision": "APPROVED",
+    "amount_eur": "9.00",
+    "category": "transport",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "25",
+    "decided_at": "2026-12-23T20:44:39Z",
+    "decision": "MANUAL_REVIEW",
+    "amount_eur": "40.00",
+    "category": "services",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "26",
+    "decided_at": "2026-12-23T20:44:43Z",
+    "decision": "APPROVED",
+    "amount_eur": "150.00",
+    "category": "services",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "27",
+    "decided_at": "2026-12-23T20:44:47Z",
+    "decision": "APPROVED",
+    "amount_eur": "100.00",
+    "category": "services",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "28",
+    "decided_at": "2026-12-23T20:45:27Z",
+    "decision": "REJECTED",
+    "amount_eur": "40.00",
+    "category": "meal",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "29",
+    "decided_at": "2026-12-23T20:45:30Z",
+    "decision": "REJECTED",
+    "amount_eur": "45.00",
+    "category": "other",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "30",
+    "decided_at": "2026-12-23T20:45:35Z",
+    "decision": "MANUAL_REVIEW",
+    "amount_eur": "530.00",
+    "category": "equipment",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "31",
+    "decided_at": "2026-12-23T20:45:38Z",
+    "decision": "APPROVED",
+    "amount_eur": "35.00",
+    "category": "services",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "32",
+    "decided_at": "2026-12-23T20:45:43Z",
+    "decision": "APPROVED",
+    "amount_eur": "12.00",
+    "category": "transport",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "33",
+    "decided_at": "2026-12-23T20:45:47Z",
+    "decision": "APPROVED",
+    "amount_eur": "12.00",
+    "category": "transport",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "34",
+    "decided_at": "2026-12-23T20:45:52Z",
+    "decision": "APPROVED",
+    "amount_eur": "150.00",
+    "category": "equipment",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "35",
+    "decided_at": "2026-12-23T20:45:55Z",
+    "decision": "MANUAL_REVIEW",
+    "amount_eur": "-12.00",
+    "category": "software",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "36",
+    "decided_at": "2026-12-23T20:46:00Z",
+    "decision": "APPROVED",
+    "amount_eur": "120.00",
+    "category": "services",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "37",
+    "decided_at": "2026-12-23T20:46:04Z",
+    "decision": "APPROVED",
+    "amount_eur": "59.90",
+    "category": "transport",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "38",
+    "decided_at": "2026-12-23T20:46:09Z",
+    "decision": "APPROVED",
+    "amount_eur": "12.00",
+    "category": "software",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "39",
+    "decided_at": "2026-12-23T20:46:12Z",
+    "decision": "APPROVED",
+    "amount_eur": "30.00",
+    "category": "transport",
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "40",
+    "decided_at": "2026-12-23T20:46:32Z",
+    "decision": "APPROVED",
+    "amount_eur": "6.00",
+    "category": "meal",
+    "model": "gemini-3.5-flash-lite"
+  }
+]

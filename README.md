@@ -39,7 +39,7 @@ Make sure `claims.csv`, the `documents/` folder, and `policy.md` are placed in t
 If your files are located elsewhere, you can pass custom paths:
 
 ```bash
-python main.py --claims path/to/claims.csv --docs path/to/documents --policy path/to/policy.md --output results.csv
+python main.py --claims path/to/claims.csv --docs path/to/documents --policy path/to/policy.md --output results.csv --audit-log audit_log.json
 ```
 
 ## Model choice
@@ -83,5 +83,24 @@ Instead of asking the LLM to make the final approval decision directly, I split 
 - `prompts.py` — builds the system prompt from `policy.md`
 - `policy.md` — expense policy rules
 - `results.csv` — saved output from a run over all 40 claims
+- `audit_log.json` — compact JSON log recording each decision, UTC timestamp, amount, category, and model
+- `tests/test_policy_engine.py` — unit tests for policy rules, duplicates, validation, and retry classification (`python -m unittest discover -s tests -v`)
 - `requirements.txt` — Python dependencies
 - `.env.example` — template for `GEMINI_API_KEY`
+
+## What I'd improve with more time
+
+- **Mocked end-to-end tests:** The policy rules, duplicate detection, and retry classification already have unit tests, so next I'd add integration tests with mocked Gemini responses to cover retry/backoff timing and the full CSV loop.
+- **Caching and resuming:** Save extracted JSON per `(PDF hash, claim text hash, prompt version, model)` so I could tweak policy rules without re-calling the API, and resume cleanly if a run gets interrupted.
+- **`Decimal` for money:** Switch from `float` to `Decimal` in `policy_engine.py` to avoid floating-point rounding quirks.
+- **Foreign currency support:** Look up historical exchange rates for non-EUR receipts instead of sending all of them to `MANUAL_REVIEW`.
+- **Better duplicate checks:** Compare extracted vendor, invoice number, date, and total in addition to file hashes, so re-scanned copies of the same receipt get caught too.
+- **Richer audit output:** Extend `audit_log.json` with the full extracted JSON fields so a human reviewer can see the exact evidence behind each decision (and eventually plug that into a simple review UI).
+
+## Bonus: protecting against regressions
+
+If I were maintaining this over time and changing prompts or switching models, I'd keep two layers of checks:
+
+1. **Fast unit tests on every PR:** Test `apply_policy()` and `find_duplicates()` with fixed `ExtractedExpense` fixtures. Zero API calls, instant feedback if a rule change breaks something.
+2. **A small labeled eval set for model/prompt changes:** Put together a golden set of invoices covering the tricky cases (alcohol in different languages, mixed categories, credit notes, duplicates with different filenames, amount mismatches, missing client names, non-EUR receipts, and exact threshold values). Whenever the prompt, schema, or model changes, run the pipeline on that set and compare `category`, `amount_eur`, and `decision` (plus key flags like `has_alcohol`) against expected answers. I'd pay extra attention to false `APPROVED` results—for example approving a claim that has alcohol or a duplicate—and block the change if any of those regress.
+3. **Basic monitoring in production:** Log the model name and prompt version per run, watch for sudden shifts in `MANUAL_REVIEW` or failure rates, and add reviewer overrides back into the eval set when real mistakes turn up.
